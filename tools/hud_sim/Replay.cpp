@@ -131,7 +131,7 @@ void Replay::seek(uint32_t target) {
         const uint32_t warm = target - std::min(target, 700u);
         hudViewResetAnimation(useAnimationTime ? animationTime : warm);
         for (uint64_t t = warm; !useAnimationTime && t < target; t += 110) {
-            auto state = hudDemo(static_cast<uint32_t>(t));
+            auto state = hudDemo(static_cast<uint32_t>(t), preferences.english);
             if (!preferences.cameras) state.cameraDistance = -1;
             hudDraw(state, preferences, static_cast<uint32_t>(t));
         }
@@ -162,7 +162,7 @@ void Replay::advance(uint32_t elapsed) {
 }
 
 void Replay::redraw() {
-    if (isDemo()) shown = hudDemo(now);
+    if (isDemo()) shown = hudDemo(now, preferences.english);
     else {
         feed(now);
         auto current = hudCanSnapshot(now);

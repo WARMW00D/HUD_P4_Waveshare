@@ -6,4 +6,4 @@
 bool hudViewBegin(lv_color_t *pixels);
 void hudViewResetAnimation(uint32_t now);
 void hudDraw(const HudState &state, const PreferencesHud &prefs, uint32_t now);
-HudState hudDemo(uint32_t now);
+HudState hudDemo(uint32_t now, bool english = false);

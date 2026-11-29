@@ -163,17 +163,18 @@ void marquee(Painter p,const std::string&s,std::string&old,uint32_t&at,const Fac
     label(p,f,s.c_str(),x-offset,baseline,ink,x,x+room);if(w>room)label(p,f,s.c_str(),x-offset+w+32,baseline,ink,x,x+room);
 }
 void navigation(Painter p,const HudState&s,bool streets){
+    auto tr = [](const char *ru, const char *en) { return framePrefs.english ? en : ru; };
     if(s.doors){oldTitle.clear();oldStreet.clear();int k=s.doors&63;bodyCache.draw(p,body,k,233-body[k].width/2,148);return;}
-    auto &n=s.nav;if(!n.visible){oldTitle.clear();oldStreet.clear();label(p,a18,"НАВИГАЦИЯ",155,245+a18.asc,0x4f606b);label(p,a14,"Нет данных о маршруте BAP",155,268+a14.asc,0x78838a);return;}
+    auto &n=s.nav;if(!n.visible){oldTitle.clear();oldStreet.clear();label(p,a18,tr("НАВИГАЦИЯ","NAVIGATION"),155,245+a18.asc,0x4f606b);label(p,a14,tr("Нет данных о маршруте BAP","No BAP route data"),155,268+a14.asc,0x78838a);return;}
     int m=n.maneuver;bool ring=n.hasManeuver&&(m==21||m==22||m==26||m==27||m==29);
     int d=!n.hasManeuver?-1:m==25||m==31?n.bearing<=128?7:8:n.bearing==255?-1:directionIndex(n.bearing);
-    const char *titles[]={"ПРЯМО","ЛЕВЕЕ","ПОВОРОТ НАЛЕВО","КРУТО НАЛЕВО","ПРАВЕЕ","ПОВОРОТ НАПРАВО","КРУТО НАПРАВО","РАЗВОРОТ НАЛЕВО","РАЗВОРОТ НАПРАВО"};
-    std::string title=m==31?"ВПЕРЕДИ РАЗВОРОТ":d<0?(n.hasManeuver?"МАНЁВР":"НАВИГАЦИЯ"):titles[d];
-    if(ring)title=m==29?"ВПЕРЕДИ КРУГ":m==26||m==27?"СЪЕЗД С КРУГА":"КРУГОВОЕ ДВИЖЕНИЕ";
+    const char *titles[]={tr("ПРЯМО","STRAIGHT"),tr("ЛЕВЕЕ","BEAR LEFT"),tr("ПОВОРОТ НАЛЕВО","TURN LEFT"),tr("КРУТО НАЛЕВО","SHARP LEFT"),tr("ПРАВЕЕ","BEAR RIGHT"),tr("ПОВОРОТ НАПРАВО","TURN RIGHT"),tr("КРУТО НАПРАВО","SHARP RIGHT"),tr("РАЗВОРОТ НАЛЕВО","U-TURN LEFT"),tr("РАЗВОРОТ НАПРАВО","U-TURN RIGHT")};
+    std::string title=m==31?tr("ВПЕРЕДИ РАЗВОРОТ","U-TURN AHEAD"):d<0?(n.hasManeuver?tr("МАНЁВР","MANEUVER"):tr("НАВИГАЦИЯ","NAVIGATION")):titles[d];
+    if(ring)title=m==29?tr("ВПЕРЕДИ КРУГ","ROUNDABOUT AHEAD"):m==26||m==27?tr("СЪЕЗД С КРУГА","EXIT ROUNDABOUT"):tr("КРУГОВОЕ ДВИЖЕНИЕ","ROUNDABOUT");
     if(streets&&*n.nextStreet){title=shortStreet(n.nextStreet);if(*n.signpost)title+=" → "+shortStreet(n.signpost);}
     marquee(p,title,oldTitle,titleAt,n23b,72,62+textTop(n23b,title.c_str()),306,0xdee9ed,3);
-    int x=72;if(n.hasDistance){const char *units[]={"м","км","yd","ft","mi","¼mi"};char dist[32];auto u=n.unit<6?units[n.unit]:"";
-        if(!n.unit&&n.distance>=10000)snprintf(dist,sizeof(dist),"%.1f км",n.distance/10000.);
+    int x=72;if(n.hasDistance){const char *units[]={tr("м","m"),tr("км","km"),"yd","ft","mi","¼mi"};char dist[32];auto u=n.unit<6?units[n.unit]:"";
+        if(!n.unit&&n.distance>=10000)snprintf(dist,sizeof(dist),tr("%.1f км","%.1f km"),n.distance/10000.);
         else if(n.distance%10&&n.distance<1000)snprintf(dist,sizeof(dist),"%.1f %s",n.distance/10.,u);
         else snprintf(dist,sizeof(dist),"%.0f %s",n.distance/10.,u);middle(p,a32,dist,x,122);x+=std::nearbyint(measure(a32,dist))+17;}
     if(d>=0||ring){if(n.hasDistance){p.rect(x,106,1,33,0xe0e3e6);x+=16;}
@@ -182,9 +183,9 @@ void navigation(Painter p,const HudState&s,bool streets){
     marquee(p,streets?shortStreet(n.currentStreet):"",oldStreet,streetAt,a17,x,122+(a17.asc-a17.desc+1)/2,448-x,0xa9bbc3,0);
     if(n.hasDistance&&n.progress<=100){p.rect(73,154,175,5,0x223b41,2);int w=std::nearbyint(174*n.progress/100.);if(w)p.rect(73,154,1+w,5,cyan,2);}
     p.asset({navigationRoad(n,d,ring,asphalt),0,0},0,169);
-    if(n.laneCount){char diag[64];snprintf(diag,sizeof(diag),"ПОЛОСЫ: %u",unsigned(n.laneCount));
+    if(n.laneCount){char diag[64];snprintf(diag,sizeof(diag),tr("ПОЛОСЫ: %u","LANES: %u"),unsigned(n.laneCount));
         if(n.laneSource)snprintf(diag+strlen(diag),sizeof(diag)-strlen(diag)," • BAP 0x%02X",n.laneSource);label(p,a11,diag,31,388+a11.asc,0x687780);}
-    else label(p,a12,"ПОЛОСЫ: НЕТ ДАННЫХ BAP",30,385+a12.asc,0x687780);
+    else label(p,a12,tr("ПОЛОСЫ: НЕТ ДАННЫХ BAP","LANES: NO BAP DATA"),30,385+a12.asc,0x687780);
 }
 void telemetry(Painter p,const HudState&s){
     p.rect(24,401,1233,1,0xc0c3c7);const char *names[]={"RPM","OIL","COOLANT",hudConfig::isMqb?"BOOST":"TORQUE","LOAD"};

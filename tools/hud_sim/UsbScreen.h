@@ -14,7 +14,7 @@ public:
     void stop();
     bool enabled() const { return worker.joinable(); }
     void submit(const lv_color_t *pixels);
-    const wchar_t *statusText() const;
+    const wchar_t *statusText(bool english) const;
 
 private:
     enum class Status { Off, Waiting, Busy, Handshake, Ready, Transfer, Encoder };

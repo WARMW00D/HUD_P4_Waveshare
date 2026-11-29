@@ -226,15 +226,15 @@ void UsbScreen::submit(const lv_color_t *pixels) {
     wake.notify_one();
 }
 
-const wchar_t *UsbScreen::statusText() const {
+const wchar_t *UsbScreen::statusText(bool english) const {
     switch (status.load()) {
         case Status::Off: return L"";
-        case Status::Waiting: return L"USB: ожидание Thermalright";
-        case Status::Busy: return L"USB: экран недоступен или занят";
-        case Status::Handshake: return L"USB: нет ответа на handshake";
-        case Status::Ready: return L"USB: Thermalright подключён";
-        case Status::Transfer: return L"USB: переподключение";
-        case Status::Encoder: return L"USB: ошибка JPEG";
+        case Status::Waiting: return english ? L"USB: waiting for Thermalright" : L"USB: ожидание Thermalright";
+        case Status::Busy: return english ? L"USB: display unavailable or busy" : L"USB: экран недоступен или занят";
+        case Status::Handshake: return english ? L"USB: handshake timed out" : L"USB: нет ответа на handshake";
+        case Status::Ready: return english ? L"USB: Thermalright connected" : L"USB: Thermalright подключён";
+        case Status::Transfer: return english ? L"USB: reconnecting" : L"USB: переподключение";
+        case Status::Encoder: return english ? L"USB: JPEG error" : L"USB: ошибка JPEG";
     }
     return L"";
 }

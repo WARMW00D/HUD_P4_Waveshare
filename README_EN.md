@@ -1,6 +1,6 @@
 # HUD P4 Waveshare
 
-[Русский README](README.md) · Version **0.2.7**
+[Русский README](README.md) · P4 firmware **0.2.7** · Windows simulator **0.2.8**
 
 A VAG head-up display built around the **Waveshare ESP32‑P4‑WIFI6** and the **Thermalright TROFEO 1280×480 USB display**. The default target is the Audi A4 B9/B9.5 on MLB Evo Infotainment CAN. A separate build supports the VAG MQB Comfort CAN signal map. Both builds listen passively to Classic CAN.
 
@@ -16,6 +16,8 @@ A VAG head-up display built around the **Waveshare ESP32‑P4‑WIFI6** and the 
 The board plays a short two-note startup chime. Save the 0–100% volume setting in the web portal. The initial volume is 25%, and zero mutes all sounds. Side Assist beeps on a warning and repeats every 1.2 seconds while it remains active. A newly detected camera beeps once if the current speed exceeds its limit. Displayed RPM rounds to the nearest 50 below 1000 and the nearest 100 from 1000 upward.
 
 [Power, CAN, display and speaker wiring (Russian)](docs/HUD_P4_Wiring_RU.pdf)
+
+The included [OTA application](../OTA_MLB_Evo_P4_v3/HUD_P4_Waveshare.ino.bin) is firmware 0.2.7 for MLB Evo on ESP32-P4 v3+ with the supplied partition layout.
 
 ## BLE CAN input
 
@@ -117,7 +119,9 @@ A valid line looks like `1158817 S 0BF 8 25 01 FE 03 D8 7E 7D 00`. Types `S` and
 
 ## Desktop simulator
 
-The archive contains `tools\hud_sim\bin\hud_sim.exe` for MLB Evo and `tools\hud_sim\bin\hud_sim_mqb.exe` for MQB. Open a CAN log or a trip folder, select playback speed and seek on the timeline. You can load CAM1, use the demo, or save a full-size 1280×480 BMP. Enable **USB-экран** in the Windows window to mirror the image onto a Thermalright connected to the PC.
+In simulator 0.2.8 the Windows preview paints each complete HUD frame directly, avoiding the black flash between frames. The **English / Русский** toolbar button switches the window and HUD labels during playback and saves the choice. [Simulator guide](tools/hud_sim/README_EN.md)
+
+The archive contains `tools\hud_sim\bin\hud_sim.exe` for MLB Evo and `tools\hud_sim\bin\hud_sim_mqb.exe` for MQB. Open a CAN log or a trip folder, select playback speed and seek on the timeline. You can load CAM1, use the demo, or save a full-size 1280×480 BMP. Enable **USB display** in the Windows window to mirror the image onto a Thermalright connected to the PC.
 
 Building requires CMake 3.20+, Git and a C/C++17 toolchain. `tools\hud_sim\build_win.bat` uses the platform in `Settings.h`. The following commands create a separate MQB build from the project root.
 
@@ -126,7 +130,7 @@ cmake -S tools/hud_sim -B tools/hud_sim/build-mqb -DHUD_PLATFORM=MQB
 cmake --build tools/hud_sim/build-mqb --config Release --parallel
 ```
 
-Use `-DHUD_PLATFORM=MLB_EVO` for a dedicated MLB Evo build. On Linux, macOS or WSL, `tools/hud_sim/build_headless.sh` builds `hud_shot` for exporting a frame from a log or the demo. The first build downloads LVGL 8.4.0 unless you set `-DLVGL_DIR=...`. [Simulator instructions in Russian](tools/hud_sim/README.md)
+Use `-DHUD_PLATFORM=MLB_EVO` for a dedicated MLB Evo build. On Linux, macOS or WSL, `tools/hud_sim/build_headless.sh` builds `hud_shot` for exporting a frame from a log or the demo. The first build downloads LVGL 8.4.0 unless you set `-DLVGL_DIR=...`. [Simulator guide in English](tools/hud_sim/README_EN.md)
 
 ## CAN reference
 

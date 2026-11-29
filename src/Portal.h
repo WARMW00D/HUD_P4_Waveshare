@@ -5,6 +5,7 @@ struct PreferencesHud {
     bool demo, amber, street, cameras;
     uint8_t fps, quality;
     uint16_t cameraTypes;
+    bool english = false;
 };
 
 PreferencesHud hudPreferences();

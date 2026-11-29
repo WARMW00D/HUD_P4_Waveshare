@@ -102,7 +102,7 @@ void hudDraw(const HudState &state, const PreferencesHud &prefs, uint32_t now) {
     lv_refr_now(display);
 }
 
-HudState hudDemo(uint32_t now) {
+HudState hudDemo(uint32_t now, bool english) {
     HudState s;
     unsigned phase = (now/3500)%6;
     s.speed = 84 + lroundf(sinf(now/900.f)*6);
@@ -137,7 +137,7 @@ HudState hudDemo(uint32_t now) {
     s.nav.sideCount = 2;
     s.nav.sides[0] = 0;
     s.nav.sides[1] = 192;
-    strcpy(s.nav.nextStreet,"ул. Ленина");
-    strcpy(s.nav.currentStreet,"ул. Центральная");
+    strcpy(s.nav.nextStreet,english ? "Lenin St." : "ул. Ленина");
+    strcpy(s.nav.currentStreet,english ? "Central St." : "ул. Центральная");
     return s;
 }

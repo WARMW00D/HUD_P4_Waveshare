@@ -15,10 +15,10 @@ namespace {
 constexpr int timelineMax = 10000;
 enum Control {
     OpenLog = 101, OpenTrip, OpenCameras, Demo, Play, Back, Forward, Screenshot,
-    Rate, Timeline, Amber, Streets, Cameras, UsbDisplay
+    Rate, Timeline, Amber, Streets, Cameras, UsbDisplay, Language
 };
 constexpr double rates[]{0.25, 0.5, 1, 2, 4, 8, 16};
-constexpr int firstRow[]{OpenLog, OpenTrip, OpenCameras, Demo, Screenshot, UsbDisplay};
+constexpr int firstRow[]{OpenLog, OpenTrip, OpenCameras, Demo, Screenshot, UsbDisplay, Language};
 constexpr int secondRow[]{Play, Back, Forward, Rate, Amber, Streets, Cameras};
 Replay replay;
 UsbScreen usbScreen;
@@ -29,6 +29,26 @@ double fractional = 0;
 uint64_t lastTick = 0;
 
 HWND child(int id) { return GetDlgItem(mainWindow, id); }
+
+const wchar_t *tr(const wchar_t *ru, const wchar_t *en) {
+    return replay.preferences.english ? en : ru;
+}
+
+constexpr wchar_t settingsKey[] = L"Software\\HUD P4 Simulator";
+void loadLanguage() {
+    DWORD value = 0, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, L"English", RRF_RT_REG_DWORD,
+                     nullptr, &value, &size) == ERROR_SUCCESS)
+        replay.preferences.english = value == 1;
+}
+
+RECT hudSurface(HWND hwnd) {
+    RECT bounds{};
+    GetClientRect(hwnd, &bounds);
+    bounds.top = 80;
+    bounds.bottom = std::max(bounds.top, bounds.bottom - 66);
+    return bounds;
+}
 
 std::wstring clockText(uint32_t ms) {
     wchar_t display[32]{};
@@ -43,17 +63,16 @@ void refresh(bool slider = true, bool submitFrame = true) {
         SendMessageW(child(Timeline), TBM_SETPOS, TRUE, pos);
     }
     const auto &s = replay.state();
-    std::wstring text = replay.isDemo() ? L"Деморежим" : replay.file().wstring();
+    std::wstring text = replay.isDemo() ? tr(L"Деморежим", L"Demo mode") : replay.file().wstring();
     text += L"  |  " + clockText(replay.position()) + L" / " + clockText(replay.duration());
-    text += L"  |  " + (s.speed >= 0 ? std::to_wstring(s.speed) : L"—") + L" км/ч";
-    if (s.nav.laneCount) text += L"  |  Полос: " + std::to_wstring(s.nav.laneCount);
-    if (s.cameraDistance >= 0) text += L"  |  Камера: " + std::to_wstring(s.cameraDistance) + L" м";
-    lastUsbStatus = usbScreen.statusText();
+    text += L"  |  " + (s.speed >= 0 ? std::to_wstring(s.speed) : L"—") + tr(L" км/ч", L" km/h");
+    if (s.nav.laneCount) text += tr(L"  |  Полос: ", L"  |  Lanes: ") + std::to_wstring(s.nav.laneCount);
+    if (s.cameraDistance >= 0) text += tr(L"  |  Камера: ", L"  |  Camera: ") + std::to_wstring(s.cameraDistance) + tr(L" м", L" m");
+    lastUsbStatus = usbScreen.statusText(replay.preferences.english);
     if (*lastUsbStatus) text += std::wstring(L"  |  ") + lastUsbStatus;
-    SetWindowTextW(statusBar, text.c_str());
-    RECT bounds{};
-    GetClientRect(mainWindow, &bounds);
-    bounds.top = 83;
+    static std::wstring previous;
+    if (previous != text) { SetWindowTextW(statusBar, text.c_str()); previous = text; }
+    RECT bounds = hudSurface(mainWindow);
     InvalidateRect(mainWindow, &bounds, FALSE);
 }
 
@@ -61,7 +80,27 @@ void play(bool on) {
     playing = on;
     fractional = 0;
     lastTick = GetTickCount64();
-    SetWindowTextW(child(Play), on ? L"Пауза" : L"Пуск");
+    SetWindowTextW(child(Play), on ? tr(L"Пауза", L"Pause") : tr(L"Пуск", L"Play"));
+}
+
+void updateLabels() {
+    struct Caption {int id; const wchar_t *ru, *en;};
+    static const Caption captions[] = {
+        {OpenLog, L"Открыть лог", L"Open log"},
+        {OpenTrip, L"Папка поездки", L"Trip folder"},
+        {OpenCameras, L"Загрузить CAM1", L"Load CAM1"},
+        {Demo, L"Демо", L"Demo"},
+        {Screenshot, L"Кадр BMP", L"Save BMP"},
+        {UsbDisplay, L"USB-экран", L"USB display"},
+        {Back, L"−10 с", L"−10 s"},
+        {Forward, L"+10 с", L"+10 s"},
+        {Amber, L"Янтарные стрелки", L"Amber turn arrows"},
+        {Streets, L"Улицы", L"Streets"},
+        {Cameras, L"Камеры", L"Cameras"},
+        {Language, L"English", L"Русский"},
+    };
+    for (const auto &c : captions) SetWindowTextW(child(c.id), tr(c.ru,c.en));
+    SetWindowTextW(child(Play), playing ? tr(L"Пауза", L"Pause") : tr(L"Пуск", L"Play"));
 }
 
 void togglePlay() {
@@ -89,7 +128,7 @@ std::filesystem::path fileDialog(bool save, const wchar_t *filter) {
 std::filesystem::path folderDialog() {
     BROWSEINFOW dialog{};
     dialog.hwndOwner = mainWindow;
-    dialog.lpszTitle = L"Выберите папку с CAN-логами поездки";
+    dialog.lpszTitle = tr(L"Выберите папку с CAN-логами поездки", L"Select a folder containing CAN logs");
     dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
     const auto folder = SHBrowseForFolderW(&dialog);
     if (!folder) return {};
@@ -106,9 +145,9 @@ void openPath(const std::filesystem::path &path, bool isCamera = false) {
                    [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
     if (isCamera || extension == L".bin") {
         if (!replay.openCameras(path))
-            MessageBoxW(mainWindow, L"Не удалось прочитать базу формата CAM1.", L"HUD P4", MB_ICONWARNING);
+            MessageBoxW(mainWindow, tr(L"Не удалось прочитать базу формата CAM1.", L"Could not read the CAM1 camera database."), L"HUD P4", MB_ICONWARNING);
     } else if (replay.open(path)) play(true);
-    else MessageBoxW(mainWindow, L"В файле или папке нет читаемых CAN-кадров.", L"HUD P4", MB_ICONWARNING);
+    else MessageBoxW(mainWindow, tr(L"В файле или папке нет читаемых CAN-кадров.", L"No readable CAN frames in the selected file or folder."), L"HUD P4", MB_ICONWARNING);
     refresh();
 }
 
@@ -124,7 +163,7 @@ void save() {
     play(false);
     auto path = fileDialog(true, L"BMP (*.bmp)\0*.bmp\0");
     if (!path.empty() && !replay.saveBmp(path))
-        MessageBoxW(mainWindow, L"Не удалось сохранить кадр.", L"HUD P4", MB_ICONWARNING);
+        MessageBoxW(mainWindow, tr(L"Не удалось сохранить кадр.", L"Could not save the frame."), L"HUD P4", MB_ICONWARNING);
     play(resume);
 }
 
@@ -158,14 +197,18 @@ void layout(int width, int height) {
 void paint(HWND hwnd) {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(hwnd, &ps);
-    RECT client{};
-    GetClientRect(hwnd, &client);
-    RECT surface{0, 80, client.right, std::max(80L, client.bottom - 66)};
-    FillRect(dc, &surface, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    RECT surface = hudSurface(hwnd);
     int w = surface.right, h = surface.bottom - surface.top;
     if (w > 0 && h > 0) {
         if (w * Replay::height > h * Replay::width) w = h * Replay::width / Replay::height;
         else h = w * Replay::height / Replay::width;
+        const int x = (surface.right - w) / 2;
+        const int y = surface.top + (surface.bottom - surface.top - h) / 2;
+        // Only letterbox margins are cleared. The completed frame covers the interior.
+        const RECT margins[] = {{0,surface.top,surface.right,y}, {0,y+h,surface.right,surface.bottom},
+                                {0,y,x,y+h}, {x+w,y,surface.right,y+h}};
+        for (const RECT &margin : margins)
+            if (!IsRectEmpty(&margin)) FillRect(dc, &margin, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         struct {
             BITMAPINFOHEADER header;
             DWORD masks[3];
@@ -181,7 +224,7 @@ void paint(HWND hwnd) {
         info.masks[2] = 0x001f;
         SetStretchBltMode(dc, HALFTONE);
         SetBrushOrgEx(dc,0,0,nullptr);
-        StretchDIBits(dc, (surface.right - w) / 2, surface.top + (surface.bottom - surface.top - h) / 2,
+        StretchDIBits(dc, x, y,
                       w, h, 0, 0, Replay::width, Replay::height, replay.pixels(),
                       reinterpret_cast<const BITMAPINFO *>(&info), DIB_RGB_COLORS, SRCCOPY);
     }
@@ -206,7 +249,7 @@ void timer() {
     } else if (!dragging) {
         replay.redraw();
         refresh(false,true);
-    } else if (lastUsbStatus != usbScreen.statusText()) refresh(false,false);
+    } else if (lastUsbStatus != usbScreen.statusText(replay.preferences.english)) refresh(false,false);
     lastTick = tick;
 }
 
@@ -225,28 +268,30 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     switch (message) {
         case WM_CREATE: {
             mainWindow = hwnd;
-            control(OpenLog, L"BUTTON", L"Открыть лог", BS_PUSHBUTTON | WS_TABSTOP);
-            control(OpenTrip, L"BUTTON", L"Папка поездки", BS_PUSHBUTTON | WS_TABSTOP);
-            control(OpenCameras, L"BUTTON", L"Загрузить CAM1", BS_PUSHBUTTON | WS_TABSTOP);
-            control(Demo, L"BUTTON", L"Демо", BS_PUSHBUTTON | WS_TABSTOP);
-            control(Screenshot, L"BUTTON", L"Кадр BMP", BS_PUSHBUTTON | WS_TABSTOP);
-            control(UsbDisplay, L"BUTTON", L"USB-экран", BS_AUTOCHECKBOX | WS_TABSTOP);
-            control(Play, L"BUTTON", L"Пауза", BS_PUSHBUTTON | WS_TABSTOP);
-            control(Back, L"BUTTON", L"−10 с", BS_PUSHBUTTON | WS_TABSTOP);
-            control(Forward, L"BUTTON", L"+10 с", BS_PUSHBUTTON | WS_TABSTOP);
+            control(OpenLog, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(OpenTrip, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(OpenCameras, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(Demo, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(Screenshot, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(UsbDisplay, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP);
+            control(Language, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(Play, L"BUTTON", tr(L"Пауза", L"Pause"), BS_PUSHBUTTON | WS_TABSTOP);
+            control(Back, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(Forward, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
             control(Rate, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP);
             for (const auto *label : {L"×0.25", L"×0.5", L"×1", L"×2", L"×4", L"×8", L"×16"})
                 SendMessageW(child(Rate), CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
             SendMessageW(child(Rate), CB_SETCURSEL, 2, 0);
-            control(Amber, L"BUTTON", L"Янтарные стрелки", BS_AUTOCHECKBOX | WS_TABSTOP);
-            control(Streets, L"BUTTON", L"Улицы", BS_AUTOCHECKBOX | WS_TABSTOP);
-            control(Cameras, L"BUTTON", L"Камеры", BS_AUTOCHECKBOX | WS_TABSTOP);
+            control(Amber, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP);
+            control(Streets, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP);
+            control(Cameras, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP);
             SendMessageW(child(Amber), BM_SETCHECK, replay.preferences.amber ? BST_CHECKED : BST_UNCHECKED, 0);
             SendMessageW(child(Streets), BM_SETCHECK, BST_CHECKED, 0);
             SendMessageW(child(Cameras), BM_SETCHECK, BST_CHECKED, 0);
             control(Timeline, TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP);
             SendMessageW(child(Timeline), TBM_SETRANGE, TRUE, MAKELPARAM(0, timelineMax));
             statusBar = control(0, L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS);
+            updateLabels();
             DragAcceptFiles(hwnd, TRUE);
             play(true);
             SetTimer(hwnd, 1, 1000 / replay.preferences.fps, nullptr);
@@ -255,8 +300,18 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         case WM_SIZE: layout(LOWORD(l), HIWORD(l)); return 0;
         case WM_GETMINMAXINFO: {
             auto *minimum = reinterpret_cast<MINMAXINFO *>(l);
-            minimum->ptMinTrackSize = {760, 330};
+            minimum->ptMinTrackSize = {832, 330};
             return 0;
+        }
+        case WM_ERASEBKGND: {
+            HDC dc = reinterpret_cast<HDC>(w);
+            const RECT surface = hudSurface(hwnd);
+            const int saved = SaveDC(dc);
+            if (!saved) return 0;
+            ExcludeClipRect(dc, surface.left, surface.top, surface.right, surface.bottom);
+            DefWindowProcW(hwnd, message, w, l);
+            RestoreDC(dc, saved);
+            return 1;
         }
         case WM_PAINT: paint(hwnd); return 0;
         case WM_TIMER: timer(); return 0;
@@ -275,9 +330,18 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         }
         case WM_COMMAND:
             switch (LOWORD(w)) {
-                case OpenLog: openPath(fileDialog(false, L"CAN-лог (*.txt)\0*.txt\0Все файлы\0*.*\0")); break;
+                case OpenLog: openPath(fileDialog(false, tr(L"CAN-лог (*.txt)\0*.txt\0Все файлы\0*.*\0", L"CAN log (*.txt)\0*.txt\0All files\0*.*\0"))); break;
                 case OpenTrip: openPath(folderDialog()); break;
-                case OpenCameras: openPath(fileDialog(false, L"База CAM1 (*.bin)\0*.bin\0"), true); break;
+                case OpenCameras: openPath(fileDialog(false, tr(L"База CAM1 (*.bin)\0*.bin\0", L"CAM1 database (*.bin)\0*.bin\0")), true); break;
+                case Language: {
+                    replay.preferences.english = !replay.preferences.english;
+                    DWORD value = replay.preferences.english;
+                    RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, L"English", REG_DWORD, &value, sizeof(value));
+                    updateLabels();
+                    replay.redraw();
+                    refresh();
+                    break;
+                }
                 case Demo: replay.demo(); play(true); refresh(); break;
                 case Play: togglePlay(); break;
                 case Back: moveBy(-10000); break;
@@ -287,7 +351,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
                     if (SendMessageW(child(UsbDisplay), BM_GETCHECK, 0, 0) == BST_CHECKED) {
                         if (!usbScreen.start(replay.preferences.fps, replay.preferences.quality)) {
                             SendMessageW(child(UsbDisplay), BM_SETCHECK, BST_UNCHECKED, 0);
-                            MessageBoxW(mainWindow, L"Не удалось запустить вывод по USB.", L"HUD P4", MB_ICONWARNING);
+                            MessageBoxW(mainWindow, tr(L"Не удалось запустить вывод по USB.", L"Could not start USB output."), L"HUD P4", MB_ICONWARNING);
                         }
                     } else usbScreen.stop();
                     refresh();
@@ -320,6 +384,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);
+    loadLanguage();
     if (!replay.begin()) return 1;
     WNDCLASSW cls{};
     cls.lpfnWndProc = windowProc;
