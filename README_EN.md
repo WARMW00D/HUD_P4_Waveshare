@@ -8,6 +8,7 @@ A VAG head-up display built around the **Waveshare ESP32‑P4‑WIFI6** and the 
 
 - [Screenshots](#screenshots)
 - [Display and architecture](#display-and-architecture)
+- [Alternative displays](#alternative-displays)
 - [Wiring](#wiring)
 - [Build and platform selection](#build-and-platform-selection)
 - [Settings portal, cameras and OTA](#settings-portal-cameras-and-ota)
@@ -66,6 +67,14 @@ The Thermalright driver uses TinyUSB Host from Arduino‑ESP32 3.3.12. The bundl
 | [src/Portal.cpp](src/Portal.cpp) | Settings portal, NVS, camera upload and OTA |
 | [arduino_libraries/lv_conf.h](arduino_libraries/lv_conf.h) | Shared LVGL configuration |
 | [tools/hud_sim/](tools/hud_sim/) | Windows simulator, headless build and synthetic logs |
+
+## Alternative displays
+
+**MIPI DSI.** A compatible MIPI DSI panel can replace the Thermalright display, including a panel with touch. Check the selected panel's pinout and power requirements, add its controller initialization, and connect LVGL output to DSI. Touch uses a separate controller interface, typically I²C. The included display driver targets the Thermalright TROFEO.
+
+**Another USB display.** For a display with its own protocol, start by capturing traffic between the vendor application and the display in Wireshark using USBPcap. For the TROFEO, we examined the USB descriptors and HID endpoints, separated the startup handshake from the frame stream, and identified the transport format: JPEG with a frame header, split into 512-byte reports. We tested frame delivery from the Windows simulator, ported the exchange to TinyUSB HS Host, and confirmed the handshake and first frame on the ESP32-P4. Repeat these steps to identify the new model's commands, image format, and packet sizes. See [TrofeoProtocol.h](src/TrofeoProtocol.h) for the TROFEO format and [Trofeo.cpp](src/Trofeo.cpp) for the board driver.
+
+**USB library changes.** We enabled `CFG_TUH_API_EDPT_XFER` in the project’s bundled TinyUSB Host for direct HID endpoint transfers. The driver sends 512-byte reports with `tuh_edpt_xfer()` and receives the result code and actual transfer length in the completion callback. The sketch includes this change, so the installed Arduino‑ESP32 package requires no manual patch. When adapting another USB display, use the capture to decide whether the stock driver is sufficient or needs a similar change. For DSI, add a driver for the selected panel and, if present, its touch controller. [Bundled TinyUSB Host](src/tinyusb_host/usbh.c)
 
 ## Wiring
 
