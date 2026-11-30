@@ -130,7 +130,9 @@ void assistant(Painter p,const HudState&s,const PreferencesHud&prefs){
 std::string shortStreet(const char *s){
     static const char *words[][2]={{"улица","ул."},{"проспект","пр-т"},{"переулок","пер."},{"шоссе","ш."},{"набережная","наб."},{"площадь","пл."},{"бульвар","бул."},{"проезд","пр-д"},{"тупик","туп."},{"километр","км"}};
     std::string out;while(*s){if(uint8_t(*s)<=32){while(*s&&uint8_t(*s)<=32)++s;if(!out.empty()&&*s)out+=' ';continue;}
-        const char *start=s;auto c=nextCode(s);if(c<0x400||c>0x4ff){out.append(start,s-start);continue;}
+        const char *start=s;auto c=nextCode(s);
+        if(c==0x2026){out+="...";continue;}
+        if(c<0x400||c>0x4ff){out.append(start,s-start);continue;}
         std::string lower;for(;;){if(c>=0x410&&c<=0x42f)c+=32;else if(c==0x401)c=0x451;
             lower+=char(0xc0|(c>>6));lower+=char(0x80|(c&63));if(!*s)break;
             const char *t=s;c=nextCode(t);if(c<0x400||c>0x4ff)break;s=t;}

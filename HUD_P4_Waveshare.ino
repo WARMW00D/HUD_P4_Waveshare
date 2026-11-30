@@ -121,7 +121,7 @@ bool startVideo() {
 
 void setup() {
     Serial.begin(115200);
-    Serial.printf("\nHUD P4 Waveshare 2.9.0 (%s)\n", hudConfig::platform);
+    Serial.printf("\nHUD P4 Waveshare 2.9.1 (%s)\n", hudConfig::platform);
     snapshots = xQueueCreate(1, sizeof(HudState));
     replayMode = sdReplayBegin();
     if (!replayMode) bleCanStart();

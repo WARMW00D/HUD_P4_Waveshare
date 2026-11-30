@@ -1,11 +1,12 @@
 # HUD P4 Waveshare
 
-Lane guidance clears when the maneuver or its direction changes. Repeated descriptors retain the current lanes.
+Restored the earlier lane guidance behavior and fixed the navigation ellipsis. **Save PNG** and **Record MP4** share the folder selected on first use. Click **Stop MP4** to finish the video.
 
-[Русский README](README.md) · P4 firmware **2.9.0** · Windows simulator **2.9.0**
+[Русский README](README.md) · P4 firmware **2.9.1** · Windows simulator **2.9.1**
 
 A VAG head-up display built around the **Waveshare ESP32‑P4‑WIFI6** and the **Thermalright TROFEO 1280×480 USB display**. The default target is the Audi A4 B9/B9.5 on MLB Evo Infotainment CAN. A separate build supports the VAG MQB Comfort CAN signal map. Both builds listen passively to Classic CAN.
 
+- [Screenshots](#screenshots)
 - [Display and architecture](#display-and-architecture)
 - [Wiring](#wiring)
 - [Build and platform selection](#build-and-platform-selection)
@@ -19,7 +20,18 @@ The board plays a short two-note startup chime. Save the 0–100% volume setting
 
 [Power, CAN, display and speaker wiring (Russian)](docs/HUD_P4_Wiring_RU.pdf)
 
-The included [OTA application](../OTA_MLB_Evo_P4_v3/HUD_P4_Waveshare.ino.bin) is firmware 2.9.0 for MLB Evo on ESP32-P4 v3+ with the supplied partition layout.
+The included [OTA application](../OTA_MLB_Evo_P4_v3/HUD_P4_Waveshare.ino.bin) is firmware 2.9.1 for MLB Evo on ESP32-P4 v3+ with the supplied partition layout.
+
+## Screenshots
+
+The images below are rendered by the firmware's display code, based on actual CAN logs from a trip (see [simulator](tools/hud_sim/README_EN.md)).
+
+| |
+|---|
+| ![Example 1](docs/screens/hud01.png) |
+| ![Example 2](docs/screens/hud02.png) |
+| ![Example 3](docs/screens/hud03.png) |
+| ![Example 4](docs/screens/hud04.png) |
 
 ## BLE CAN input
 
@@ -54,17 +66,6 @@ The Thermalright driver uses TinyUSB Host from Arduino‑ESP32 3.3.12. The bundl
 | [src/Portal.cpp](src/Portal.cpp) | Settings portal, NVS, camera upload and OTA |
 | [arduino_libraries/lv_conf.h](arduino_libraries/lv_conf.h) | Shared LVGL configuration |
 | [tools/hud_sim/](tools/hud_sim/) | Windows simulator, headless build and synthetic logs |
-
-## Screenshots
-
-The images below are rendered by the firmware's display code, based on actual CAN logs from a trip (see [simulator](tools/hud_sim/README_EN.md)).
-
-| |
-|---|
-| ![Example 1](docs/screens/hud01.png) |
-| ![Example 2](docs/screens/hud02.png) |
-| ![Example 3](docs/screens/hud03.png) |
-| ![Example 4](docs/screens/hud04.png) |
 
 ## Wiring
 
@@ -132,9 +133,9 @@ A valid line looks like `1158817 S 0BF 8 25 01 FE 03 D8 7E 7D 00`. Types `S` and
 
 ## Desktop simulator
 
-In simulator 2.9.0 the Windows preview paints each complete HUD frame directly, avoiding the black flash between frames. The **English / Русский** toolbar button switches the window and HUD labels during playback and saves the choice. [Simulator guide](tools/hud_sim/README_EN.md)
+In simulator 2.9.1 the Windows preview paints each complete HUD frame directly, avoiding the black flash between frames. The **English / Русский** toolbar button switches the window and HUD labels during playback and saves the choice. [Simulator guide](tools/hud_sim/README_EN.md)
 
-The archive contains `tools\hud_sim\bin\hud_sim.exe` for MLB Evo and `tools\hud_sim\bin\hud_sim_mqb.exe` for MQB. Open a CAN log or a trip folder, select playback speed and seek on the timeline. You can load CAM1, use the demo, or save a full-size 1280×480 BMP. Enable **USB display** in the Windows window to mirror the image onto a Thermalright connected to the PC.
+The archive contains `tools\hud_sim\bin\hud_sim.exe` for MLB Evo and `tools\hud_sim\bin\hud_sim_mqb.exe` for MQB. Open a CAN log or a trip folder, select playback speed and seek on the timeline. You can load CAM1, use the demo, or save a 1280×480 PNG or record an MP4. Enable **USB display** in the Windows window to mirror the image onto a Thermalright connected to the PC.
 
 Building requires CMake 3.20+, Git and a C/C++17 toolchain. `tools\hud_sim\build_win.bat` uses the platform in `Settings.h`. The following commands create a separate MQB build from the project root.
 

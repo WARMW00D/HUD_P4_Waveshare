@@ -163,13 +163,6 @@ void parseLanes(uint8_t fct, const uint8_t *p, int n, uint32_t now) {
     navLanes.set(true, now);
 }
 
-void clearNavLanes(Navigation &nav) {
-    nav.laneCount = 0;
-    nav.laneSource = 0;
-    for (auto &lane : nav.lanes) lane = Lane{};
-    navLanes = {};
-}
-
 void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
     int op = (header >> 12) & 7;
     if (((header >> 6) & 63) != 0x32 || (op != 3 && op != 4) || !n) return;
@@ -202,8 +195,6 @@ void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
             break;
         case 0x17:
             if (n < 2 || ((p[0] == 9 || p[0] == 10) && navManeuver.seen)) break;
-            if (navManeuver.seen && (nav.maneuver != p[0] || nav.bearing != p[1]))
-                clearNavLanes(nav);
             navManeuver.set(true, now);
             nav.maneuver = p[0];
             nav.bearing = p[1];
@@ -213,7 +204,8 @@ void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
         case 0x18:
         case 0x3d:
             if ((op == 3 && p[0] == 0) || (op == 4 && n >= 2 && p[1] == 0)) {
-                clearNavLanes(nav);
+                nav.laneCount = 0;
+                navLanes = {};
             } else if (op == 3 && p[0] == 1 && nav.laneCount) navLanes.set(true, now);
             else if (op == 4 && n >= 2 && p[1] == 1) parseLanes(header & 63, p, n, now);
             break;

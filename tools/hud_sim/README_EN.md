@@ -1,6 +1,6 @@
-# HUD P4 Simulator 2.9.0
+# HUD P4 Simulator 2.9.1
 
-Lane guidance clears when the maneuver or its direction changes. Repeated descriptors retain the current lanes.
+Restored the earlier lane guidance behavior and fixed the navigation ellipsis. **Save PNG** and **Record MP4** share the folder selected on first use. Click **Stop MP4** to finish the video.
 
 [Русский](README.md) · [Board documentation](../../README_EN.md)
 
@@ -16,12 +16,12 @@ The simulator plays CAN recordings on a 1280 × 480 HUD using the same LVGL 8.4.
 bin\hud_sim.exe "D:\Logs\Trip" "D:\Cameras\cams.bin"
 ```
 
-Version 2.9.0 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
+Version 2.9.1 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
 
 ### Playback and cameras
 
 - Press **Space** to pause or resume. Use the timeline to seek, the **−10 s** and **+10 s** buttons to skip, and the speed list to change playback rate.
-- **Streets**, **Cameras** and **Amber turn arrows** control the display. **Save BMP** or **Ctrl+S** saves a 1280 × 480 frame.
+- **Streets**, **Cameras** and **Amber turn arrows** control the display. **Save PNG** or **Ctrl+S** saves a 1280 × 480 frame.
 - Place a CAM1-format `cams.bin` beside the executable or select **Load CAM1**. Camera matching during replay requires GNSS data in the recording. Demo mode includes a sample warning.
 - Try [the MLB Evo sample](samples/demo_can_log.txt) for turns, a roundabout and lanes, or [the MQB sample](samples/demo_can_log_mqb.txt) for ACC, RPM and boost.
 

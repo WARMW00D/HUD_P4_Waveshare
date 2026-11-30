@@ -1,5 +1,6 @@
 #include "Replay.h"
 #include "UsbScreen.h"
+#include "Capture.h"
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -15,12 +16,13 @@ namespace {
 constexpr int timelineMax = 10000;
 enum Control {
     OpenLog = 101, OpenTrip, OpenCameras, Demo, Play, Back, Forward, Screenshot,
-    Rate, Timeline, Amber, Streets, Cameras, UsbDisplay, Language
+    VideoCapture, Rate, Timeline, Amber, Streets, Cameras, UsbDisplay, Language
 };
 constexpr double rates[]{0.25, 0.5, 1, 2, 4, 8, 16};
-constexpr int firstRow[]{OpenLog, OpenTrip, OpenCameras, Demo, Screenshot, UsbDisplay, Language};
+constexpr int firstRow[]{OpenLog, OpenTrip, OpenCameras, Demo, Screenshot, VideoCapture, UsbDisplay, Language};
 constexpr int secondRow[]{Play, Back, Forward, Rate, Amber, Streets, Cameras};
 Replay replay;
+capture::Video video;
 UsbScreen usbScreen;
 const wchar_t *lastUsbStatus = L"";
 HWND mainWindow, statusBar;
@@ -90,7 +92,8 @@ void updateLabels() {
         {OpenTrip, L"Папка поездки", L"Trip folder"},
         {OpenCameras, L"Загрузить CAM1", L"Load CAM1"},
         {Demo, L"Демо", L"Demo"},
-        {Screenshot, L"Кадр BMP", L"Save BMP"},
+        {Screenshot, L"Кадр PNG", L"Save PNG"},
+        {VideoCapture, video.active() ? L"Стоп MP4" : L"Запись MP4", video.active() ? L"Stop MP4" : L"Record MP4"},
         {UsbDisplay, L"USB-экран", L"USB display"},
         {Back, L"−10 с", L"−10 s"},
         {Forward, L"+10 с", L"+10 s"},
@@ -109,26 +112,24 @@ void togglePlay() {
     refresh();
 }
 
-std::filesystem::path fileDialog(bool save, const wchar_t *filter) {
+std::filesystem::path fileDialog(const wchar_t *filter) {
     wchar_t path[4096]{};
-    if (save) wcscpy(path, L"hud.bmp");
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = mainWindow;
     dialog.lpstrFile = path;
     dialog.nMaxFile = static_cast<DWORD>(std::size(path));
     dialog.lpstrFilter = filter;
-    dialog.lpstrDefExt = save ? L"bmp" : nullptr;
     dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
-                   (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))) return {};
+                   OFN_FILEMUSTEXIST;
+    if (!GetOpenFileNameW(&dialog)) return {};
     return path;
 }
 
-std::filesystem::path folderDialog() {
+std::filesystem::path folderDialog(const wchar_t *title) {
     BROWSEINFOW dialog{};
     dialog.hwndOwner = mainWindow;
-    dialog.lpszTitle = tr(L"Выберите папку с CAN-логами поездки", L"Select a folder containing CAN logs");
+    dialog.lpszTitle = title;
     dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
     const auto folder = SHBrowseForFolderW(&dialog);
     if (!folder) return {};
@@ -158,13 +159,65 @@ void moveBy(int ms) {
     refresh();
 }
 
+void captureError() {
+    MessageBoxW(mainWindow, tr(L"Не удалось записать файл.", L"Could not write the file."), L"HUD P4", MB_ICONWARNING);
+}
+
+std::filesystem::path captureFile(const wchar_t *extension) {
+    static std::filesystem::path folder;
+    if (folder.empty()) {
+        wchar_t saved[MAX_PATH]{};
+        DWORD bytes = sizeof(saved);
+        if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, L"CaptureFolder", RRF_RT_REG_SZ,
+                         nullptr, saved, &bytes) == ERROR_SUCCESS) folder = saved;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(folder, error)) {
+        folder = folderDialog(tr(L"Папка для кадров и видео", L"Screenshot and video folder"));
+        if (folder.empty()) return {};
+        RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, L"CaptureFolder", REG_SZ,
+                        folder.c_str(), DWORD((folder.native().size()+1)*sizeof(wchar_t)));
+    }
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    wchar_t stamp[64];
+    swprintf(stamp, std::size(stamp), L"HUD_%04u%02u%02u_%02u%02u%02u_%03u",
+             time.wYear,time.wMonth,time.wDay,time.wHour,time.wMinute,time.wSecond,time.wMilliseconds);
+    for (unsigned suffix = 0;; ++suffix) {
+        std::wstring name = stamp;
+        if (suffix) name += L"_" + std::to_wstring(suffix);
+        auto path = folder / (name + extension);
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) { CloseHandle(file); return path; }
+        if (GetLastError() != ERROR_FILE_EXISTS) { captureError(); folder.clear();
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, settingsKey, L"CaptureFolder"); return {}; }
+    }
+}
+
 void save() {
     const bool resume = playing;
     play(false);
-    auto path = fileDialog(true, L"BMP (*.bmp)\0*.bmp\0");
-    if (!path.empty() && !replay.saveBmp(path))
-        MessageBoxW(mainWindow, tr(L"Не удалось сохранить кадр.", L"Could not save the frame."), L"HUD P4", MB_ICONWARNING);
+    auto path = captureFile(L".png");
+    if (!path.empty() && !capture::png(path, replay.pixels())) {
+        DeleteFileW(path.c_str());
+        captureError();
+    }
     play(resume);
+}
+
+void toggleVideo() {
+    if (video.active()) {
+        if (!video.stop()) captureError();
+    } else {
+        auto path = captureFile(L".mp4");
+        if (path.empty()) return;
+        if (!video.begin(path, replay.preferences.fps) || !video.append(replay.pixels())) {
+            video.stop();
+            DeleteFileW(path.c_str());
+            captureError();
+        }
+    }
+    updateLabels();
 }
 
 HWND control(int id, const wchar_t *type, const wchar_t *label, DWORD style) {
@@ -272,6 +325,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             control(OpenTrip, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
             control(OpenCameras, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
             control(Demo, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
+            control(VideoCapture, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
             control(Screenshot, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
             control(UsbDisplay, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP);
             control(Language, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP);
@@ -300,7 +354,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         case WM_SIZE: layout(LOWORD(l), HIWORD(l)); return 0;
         case WM_GETMINMAXINFO: {
             auto *minimum = reinterpret_cast<MINMAXINFO *>(l);
-            minimum->ptMinTrackSize = {832, 330};
+            minimum->ptMinTrackSize = {950, 330};
             return 0;
         }
         case WM_ERASEBKGND: {
@@ -314,7 +368,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             return 1;
         }
         case WM_PAINT: paint(hwnd); return 0;
-        case WM_TIMER: timer(); return 0;
+        case WM_TIMER:
+            timer();
+            if (video.active() && !video.append(replay.pixels())) {
+                video.stop(); updateLabels(); captureError();
+            }
+            return 0;
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(l) == child(Timeline)) scrub(LOWORD(w));
             return 0;
@@ -330,9 +389,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         }
         case WM_COMMAND:
             switch (LOWORD(w)) {
-                case OpenLog: openPath(fileDialog(false, tr(L"CAN-лог (*.txt)\0*.txt\0Все файлы\0*.*\0", L"CAN log (*.txt)\0*.txt\0All files\0*.*\0"))); break;
-                case OpenTrip: openPath(folderDialog()); break;
-                case OpenCameras: openPath(fileDialog(false, tr(L"База CAM1 (*.bin)\0*.bin\0", L"CAM1 database (*.bin)\0*.bin\0")), true); break;
+                case OpenLog: openPath(fileDialog(tr(L"CAN-лог (*.txt)\0*.txt\0Все файлы\0*.*\0", L"CAN log (*.txt)\0*.txt\0All files\0*.*\0"))); break;
+                case OpenTrip: openPath(folderDialog(tr(L"Выберите папку с CAN-логами поездки", L"Select a folder containing CAN logs"))); break;
+                case OpenCameras: openPath(fileDialog(tr(L"База CAM1 (*.bin)\0*.bin\0", L"CAM1 database (*.bin)\0*.bin\0")), true); break;
                 case Language: {
                     replay.preferences.english = !replay.preferences.english;
                     DWORD value = replay.preferences.english;
@@ -347,6 +406,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
                 case Back: moveBy(-10000); break;
                 case Forward: moveBy(10000); break;
                 case Screenshot: save(); break;
+                case VideoCapture: toggleVideo(); break;
                 case UsbDisplay:
                     if (SendMessageW(child(UsbDisplay), BM_GETCHECK, 0, 0) == BST_CHECKED) {
                         if (!usbScreen.start(replay.preferences.fps, replay.preferences.quality)) {
@@ -371,6 +431,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             return 0;
         case WM_DESTROY:
             KillTimer(hwnd, 1);
+            if (!video.stop()) captureError();
             usbScreen.stop();
             PostQuitMessage(0);
             return 0;
@@ -393,7 +454,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     cls.lpszClassName = L"HudP4Simulator";
     if (!RegisterClassW(&cls)) return 1;
-    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator 2.9.0 · MQB" : L"HUD P4 Simulator 2.9.0 · MLB Evo",
+    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator 2.9.1 · MQB" : L"HUD P4 Simulator 2.9.1 · MLB Evo",
                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                                   1320, 680, nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
