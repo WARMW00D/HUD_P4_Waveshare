@@ -55,6 +55,18 @@ USB-драйвер Thermalright использует TinyUSB Host из Arduino�
 | [arduino_libraries/lv_conf.h](arduino_libraries/lv_conf.h) | Общий конфиг LVGL |
 | [tools/hud_sim/](tools/hud_sim/) | Windows‑симулятор, headless‑сборка, синтетические логи |
 
+## Скриншоты
+
+Кадры ниже нарисованы кодом экрана прошивки по реальным CAN-логам поездки (см. [симулятор](tools/hud_sim/README.md)).
+
+| |
+|---|
+| ![Пример 1](docs/screens/hud01.png) |
+| ![Пример 2](docs/screens/hud02.png) |
+| ![Пример 3](docs/screens/hud03.png) |
+| ![Пример 4](docs/screens/hud04.png) |
+
+
 ## Подключение
 
 | Канал | RX ESP32‑P4 ← RXD трансивера | TX ESP32‑P4 → TXD трансивера | По умолчанию |
