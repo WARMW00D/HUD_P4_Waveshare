@@ -3,7 +3,7 @@
 #include "Capture.h"
 #include <windows.h>
 #include <commctrl.h>
-#include <commdlg.h>
+#include <shobjidl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -112,17 +112,70 @@ void togglePlay() {
     refresh();
 }
 
-std::filesystem::path fileDialog(const wchar_t *filter) {
-    wchar_t path[4096]{};
-    OPENFILENAMEW dialog{};
-    dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = mainWindow;
-    dialog.lpstrFile = path;
-    dialog.nMaxFile = static_cast<DWORD>(std::size(path));
-    dialog.lpstrFilter = filter;
-    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
-                   OFN_FILEMUSTEXIST;
-    if (!GetOpenFileNameW(&dialog)) return {};
+constexpr wchar_t logFolderKey[] = L"LastLogFolder";
+constexpr wchar_t cameraFolderKey[] = L"LastCameraFolder";
+constexpr wchar_t logPathKey[] = L"LastLogPath";
+constexpr wchar_t cameraPathKey[] = L"LastCameraPath";
+
+std::filesystem::path readInputPath(const wchar_t *key) {
+    wchar_t saved[32768]{};
+    DWORD bytes = sizeof(saved);
+    if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, key, RRF_RT_REG_SZ,
+                     nullptr, saved, &bytes) != ERROR_SUCCESS) return {};
+    return saved;
+}
+
+void writeInputPath(const wchar_t *key, const std::filesystem::path &path) {
+    RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, key, REG_SZ,
+                    path.c_str(), DWORD((path.native().size() + 1) * sizeof(wchar_t)));
+}
+
+void rememberInput(const std::filesystem::path &path, bool isCamera, bool isFolder) {
+    std::error_code error;
+    const auto absolutePath = std::filesystem::absolute(path, error);
+    if (error) return;
+    writeInputPath(isCamera ? cameraPathKey : logPathKey, absolutePath);
+    const auto folder = isFolder ? absolutePath : absolutePath.parent_path();
+    if (!folder.empty()) writeInputPath(isCamera ? cameraFolderKey : logFolderKey, folder);
+}
+
+std::filesystem::path inputDialog(const wchar_t *key, bool pickFolder = false) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(dialog.GetAddressOf())))) return {};
+    DWORD options = 0;
+    if (FAILED(dialog->GetOptions(&options))) return {};
+    options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
+    options |= pickFolder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST;
+    if (FAILED(dialog->SetOptions(options))) return {};
+
+    if (pickFolder) {
+        dialog->SetTitle(tr(L"Выберите папку с CAN-логами поездки", L"Select a folder containing CAN logs"));
+    } else if (key == cameraFolderKey) {
+        const COMDLG_FILTERSPEC filter{tr(L"База CAM1 (*.bin)", L"CAM1 database (*.bin)"), L"*.bin"};
+        dialog->SetFileTypes(1, &filter);
+    } else {
+        const COMDLG_FILTERSPEC filters[]{
+            {tr(L"CAN-лог (*.txt)", L"CAN log (*.txt)"), L"*.txt"},
+            {tr(L"Все файлы", L"All files"), L"*.*"},
+        };
+        dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters);
+    }
+
+    const auto saved = readInputPath(key);
+    std::error_code error;
+    if (std::filesystem::is_directory(saved, error)) {
+        ComPtr<IShellItem> folder;
+        if (SUCCEEDED(SHCreateItemFromParsingName(saved.c_str(), nullptr, IID_PPV_ARGS(folder.GetAddressOf()))))
+            dialog->SetFolder(folder.Get());
+    }
+    if (FAILED(dialog->Show(mainWindow))) return {};
+    ComPtr<IShellItem> item;
+    PWSTR selected = nullptr;
+    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &selected))) return {};
+    std::filesystem::path path(selected);
+    CoTaskMemFree(selected);
     return path;
 }
 
@@ -139,17 +192,50 @@ std::filesystem::path folderDialog(const wchar_t *title) {
     return result ? std::filesystem::path(path) : std::filesystem::path{};
 }
 
-void openPath(const std::filesystem::path &path, bool isCamera = false) {
-    if (path.empty()) return;
+bool isCameraPath(const std::filesystem::path &path) {
     auto extension = path.extension().wstring();
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-    if (isCamera || extension == L".bin") {
-        if (!replay.openCameras(path))
-            MessageBoxW(mainWindow, tr(L"Не удалось прочитать базу формата CAM1.", L"Could not read the CAM1 camera database."), L"HUD P4", MB_ICONWARNING);
-    } else if (replay.open(path)) play(true);
-    else MessageBoxW(mainWindow, tr(L"В файле или папке нет читаемых CAN-кадров.", L"No readable CAN frames in the selected file or folder."), L"HUD P4", MB_ICONWARNING);
+    std::error_code error;
+    return extension == L".bin" && !std::filesystem::is_directory(path, error);
+}
+
+bool openPath(const std::filesystem::path &path, bool forceCamera = false) {
+    if (path.empty()) return false;
+    const bool isCamera = forceCamera || isCameraPath(path);
+    const bool opened = isCamera ? replay.openCameras(path) : replay.open(path);
+    if (opened) {
+        std::error_code error;
+        rememberInput(path, isCamera, !isCamera && std::filesystem::is_directory(path, error));
+        if (!isCamera) play(true);
+    } else {
+        const wchar_t *message = isCamera
+            ? tr(L"Не удалось прочитать базу формата CAM1.", L"Could not read the CAM1 camera database.")
+            : tr(L"В файле или папке нет читаемых CAN-кадров.", L"No readable CAN frames in the selected file or folder.");
+        MessageBoxW(mainWindow, message, L"HUD P4", MB_ICONWARNING);
+    }
     refresh();
+    return opened;
+}
+
+void restoreInputs(bool logOpened, bool camerasOpened) {
+    std::error_code error;
+    if (!camerasOpened) {
+        const auto saved = readInputPath(cameraPathKey);
+        if (!std::filesystem::is_regular_file(saved, error) || !replay.openCameras(saved)) {
+            wchar_t executable[32768]{};
+            const auto length = GetModuleFileNameW(nullptr, executable, std::size(executable));
+            if (length && length < std::size(executable)) {
+                const auto bundled = std::filesystem::path(executable).parent_path() / L"cams.bin";
+                if (std::filesystem::is_regular_file(bundled, error)) replay.openCameras(bundled);
+            }
+        }
+    }
+    if (!logOpened) {
+        const auto saved = readInputPath(logPathKey);
+        if ((std::filesystem::is_regular_file(saved, error) || std::filesystem::is_directory(saved, error))
+            && replay.open(saved)) play(true);
+    }
 }
 
 void moveBy(int ms) {
@@ -389,9 +475,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         }
         case WM_COMMAND:
             switch (LOWORD(w)) {
-                case OpenLog: openPath(fileDialog(tr(L"CAN-лог (*.txt)\0*.txt\0Все файлы\0*.*\0", L"CAN log (*.txt)\0*.txt\0All files\0*.*\0"))); break;
-                case OpenTrip: openPath(folderDialog(tr(L"Выберите папку с CAN-логами поездки", L"Select a folder containing CAN logs"))); break;
-                case OpenCameras: openPath(fileDialog(tr(L"База CAM1 (*.bin)\0*.bin\0", L"CAM1 database (*.bin)\0*.bin\0")), true); break;
+                case OpenLog: openPath(inputDialog(logFolderKey)); break;
+                case OpenTrip: openPath(inputDialog(logFolderKey, true)); break;
+                case OpenCameras: openPath(inputDialog(cameraFolderKey), true); break;
                 case Language: {
                     replay.preferences.english = !replay.preferences.english;
                     DWORD value = replay.preferences.english;
@@ -454,22 +540,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     cls.lpszClassName = L"HudP4Simulator";
     if (!RegisterClassW(&cls)) return 1;
-    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator 2.9.1 · MQB" : L"HUD P4 Simulator 2.9.1 · MLB Evo",
+    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator 2.9.3 · MQB" : L"HUD P4 Simulator 2.9.3 · MLB Evo",
                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                                   1320, 680, nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
-    wchar_t executable[4096]{};
-    if (GetModuleFileNameW(nullptr, executable, std::size(executable))) {
-        auto cameras = std::filesystem::path(executable).parent_path() / L"cams.bin";
-        std::error_code error;
-        if (std::filesystem::exists(cameras, error)) replay.openCameras(cameras);
-    }
+    bool logOpened = false, camerasOpened = false;
     int count = 0;
     LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &count);
     if (args) {
-        for (int i = 1; i < count; ++i) openPath(args[i]);
+        for (int i = 1; i < count; ++i) {
+            const std::filesystem::path path(args[i]);
+            if (isCameraPath(path)) camerasOpened |= openPath(path, true);
+            else logOpened |= openPath(path);
+        }
         LocalFree(args);
     }
+    restoreInputs(logOpened, camerasOpened);
     ACCEL accelerators[]{
         {FVIRTKEY, VK_SPACE, Play}, {FVIRTKEY | FCONTROL, 'O', OpenLog},
         {FVIRTKEY | FCONTROL, 'S', Screenshot},

@@ -1,12 +1,18 @@
-# HUD P4 Simulator 2.9.1
+# HUD P4 Simulator 2.9.3
 
-Restored the earlier lane guidance behavior and fixed the navigation ellipsis. **Save PNG** and **Record MP4** share the folder selected on first use. Click **Stop MP4** to finish the video.
+The 42-second demo follows a highway exit and a city right turn with matching lane guidance, speeds, and signals.
+
+Invalid maneuver distance or explicit route calculation clears the previous lanes until a new valid lane array arrives. Ordinary maneuver changes retain the lanes. Navigation ellipses display as three dots. **Save PNG** and **Record MP4** share the folder selected on first use. Click **Stop MP4** to finish the video.
 
 [Русский](README.md) · [Board documentation](../../README_EN.md)
 
 The simulator plays CAN recordings on a 1280 × 480 HUD using the same LVGL 8.4.0 renderer, RGB565 assets, CAN decoder and CAM1 tracker as the P4 sketch. The default vehicle profile is MLB Evo for the Audi A4 B9/B9.5. An MQB executable is also included.
 
 ## Run on Windows x64
+
+**Open log** and **Trip folder** use the last folder from which CAN logs were successfully opened. **Load CAM1** remembers the camera database folder separately. Both paths persist across restarts.
+
+At startup the simulator automatically loads the last successfully opened CAM1 database and plays the last CAN log or trip folder from the beginning. Unavailable saved paths are skipped. Command-line inputs take priority for their respective types.
 
 1. Extract the archive. From this folder, launch `bin\hud_sim.exe` for MLB Evo or `bin\hud_sim_mqb.exe` for MQB. Both start in demo mode.
 2. Click **English** in the top toolbar. The window and HUD labels switch immediately. Click **Русский** to switch back. The simulator remembers the selection. Street names from recordings keep their original language.
@@ -16,7 +22,7 @@ The simulator plays CAN recordings on a 1280 × 480 HUD using the same LVGL 8.4.
 bin\hud_sim.exe "D:\Logs\Trip" "D:\Cameras\cams.bin"
 ```
 
-Version 2.9.1 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
+Version 2.9.3 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
 
 ### Playback and cameras
 

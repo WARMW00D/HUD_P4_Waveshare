@@ -103,41 +103,71 @@ void hudDraw(const HudState &state, const PreferencesHud &prefs, uint32_t now) {
 }
 
 HudState hudDemo(uint32_t now, bool english) {
+    constexpr float exitAt = 16.f, turnAt = 34.f, cameraAt = 7.f;
+    const float time = (now % hudDemoDurationMs) / 1000.f;
+    const bool highway = time < exitAt;
+    const bool approachingTurn = !highway && time < turnAt;
+    const float end = highway ? exitAt : turnAt;
+    const float start = highway ? 0.f : exitAt;
+    const float initialSpeed = highway ? 88.f : 48.f;
+    const float approachSpeed = highway ? 48.f : 20.f;
+    const float speed = time < turnAt
+        ? initialSpeed + (approachSpeed - initialSpeed) * (time - start) / (end - start)
+        : 20.f + 23.f * (time - turnAt) / (hudDemoDurationMs / 1000.f - turnAt);
+
     HudState s;
-    unsigned phase = (now/3500)%6;
-    s.speed = 84 + lroundf(sinf(now/900.f)*6);
-    s.primarySign = 90;
-    s.secondarySign = 110;
-    s.accStatus = (phase < 2) ? 3 : 0;
-    s.accSpeed = 100;
-    // Match the reference ACC scene, where the target is tracked by index only.
-    s.accIndex = phase < 2 ? 392 : 0;
-    s.accWarning = phase == 1;
-    s.laneLeft = s.laneRight = phase < 2 ? 2 : 0;
-    s.sideWarning = s.sideLeft = phase == 1;
-    s.steer = phase == 2 ? 68 : phase == 3 ? -68 : 0;
-    s.left = phase == 2;
-    s.right = phase == 3;
-    s.brake = phase == 3;
-    s.reverse = phase == 4;
-    s.doors = phase == 5 ? 35 : 0;
-    s.cameraDistance = phase == 1 ? 230 : -1;
-    s.cameraIndex = 0x40000000 + int(now / 21000);
-    s.cameraLimit = 80;
-    s.rpm = 1670; s.oil = 95; s.coolant = 91; s.torque = 155; s.boostCbar = 125; s.load = 36;
-    s.nav.visible = s.nav.hasDistance = s.nav.hasManeuver = true;
-    s.nav.maneuver = phase < 2 ? 0x15 : phase == 3 ? 0x19 : 4;
-    s.nav.bearing = phase == 3 ? 0xc0 : 0x40;
-    s.nav.distance = 2700 - (now%3500)/2;
-    s.nav.progress = (now%3500)/35;
-    s.nav.laneCount = 3;
-    s.nav.lanes[0] = {4,true,2};
-    s.nav.lanes[1] = {1,false};
-    s.nav.lanes[2] = {17,false};
-    s.nav.sideCount = 2;
-    s.nav.sides[0] = 0;
-    s.nav.sides[1] = 192;
-    strcpy(s.nav.nextStreet,english ? "Lenin St." : "ул. Ленина");
-    strcpy(s.nav.currentStreet,english ? "Central St." : "ул. Центральная");
+    s.speed = std::lround(speed);
+    s.primarySign = highway ? 90 : 50;
+    s.rpm = 1050 + s.speed * 9;
+    s.oil = 95;
+    s.coolant = 91;
+    s.brake = (time >= 11.f && time < exitAt) || (time >= 30.f && time < turnAt);
+    s.torque = s.brake ? -25 : time >= turnAt ? 110 : 70;
+    s.boostCbar = s.brake ? 102 : time >= turnAt ? 132 : 115;
+    s.load = s.brake ? 12 : time >= turnAt ? 41 : 27;
+
+    if (time < 4.f) {
+        s.accStatus = 3;
+        s.accSpeed = 90;
+        s.accDistance = 42;
+        s.accIndex = 650;
+        s.laneLeft = s.laneRight = 2;
+    }
+    if (time < cameraAt) {
+        const float cameraSpeed = 88.f + (48.f - 88.f) * cameraAt / exitAt;
+        s.cameraDistance = std::lround((cameraAt - time) * (speed + cameraSpeed) / 7.2f);
+        s.cameraLimit = 90;
+        s.cameraIndex = 0x40000000 + int(now / hudDemoDurationMs);
+    }
+
+    auto &nav = s.nav;
+    nav.visible = nav.hasManeuver = true;
+    nav.maneuver = 0x0b; // FollowStreet
+    nav.bearing = 0;
+    const char *highwayName = english ? "North Highway" : "Северное шоссе";
+    const char *rampName = english ? "Central Ave." : "Центральный проспект";
+    const char *streetName = english ? "Park St." : "Парковая улица";
+    strcpy(nav.currentStreet, highway ? highwayName : approachingTurn ? rampName : streetName);
+
+    if (time >= 4.f && time < turnAt) {
+        nav.maneuver = highway ? 0x0f : 0x0d; // ExitRight / Turn
+        nav.bearing = highway ? 0xe0 : 0xc0;
+        nav.hasDistance = true;
+        // Integrate the linear speed profile to the maneuver. BAP distance is in decimeters.
+        nav.distance = std::lround((end - time) * (speed + approachSpeed) * (10.f / 7.2f));
+        const float guidanceStart = highway ? 4.f : exitAt;
+        nav.progress = std::lround(100.f * (end - time) / (end - guidanceStart));
+        strcpy(nav.nextStreet, highway ? rampName : streetName);
+        nav.laneCount = highway ? 3 : 2;
+        for (unsigned i = 0; i + 1 < nav.laneCount; ++i) nav.lanes[i] = {1, false, 0};
+        const uint8_t right = directionIndex(nav.bearing);
+        nav.lanes[nav.laneCount - 1] = {uint8_t(1u << right), true, right};
+    }
+
+    s.right = (time >= 12.f && time < 17.f) || (time >= 30.f && time < 35.f);
+    if (time >= 14.f && time < 18.f)
+        s.steer = -30.f * std::sin((time - 14.f) * pi / 4.f);
+    else if (time >= 32.f && time < 36.f)
+        s.steer = -70.f * std::sin((time - 32.f) * pi / 4.f);
     return s;
 }

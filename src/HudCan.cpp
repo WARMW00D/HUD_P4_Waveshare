@@ -163,6 +163,20 @@ void parseLanes(uint8_t fct, const uint8_t *p, int n, uint32_t now) {
     navLanes.set(true, now);
 }
 
+void clearRouteLanes(Navigation &nav) {
+    nav.laneCount = 0;
+    nav.laneSource = 0;
+    for (auto &lane : nav.lanes) lane = Lane{};
+    navLanes = {};
+    // A lane array that started before the reset belongs to the old route.
+    for (auto &channel : parts) {
+        for (auto &part : channel) {
+            const unsigned function = part.header & 63;
+            if (function == 0x18 || function == 0x3d) part.need = 0;
+        }
+    }
+}
+
 void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
     int op = (header >> 12) & 7;
     if (((header >> 6) & 63) != 0x32 || (op != 3 && op != 4) || !n) return;
@@ -180,6 +194,7 @@ void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
             if (n < 8) break;
             if (!(p[7] & 1)) {
                 navInvalid.set(true, now);
+                clearRouteLanes(nav);
                 break;
             }
             navDistance.set(true, now);
@@ -194,7 +209,11 @@ void navMessage(uint16_t header, const uint8_t *p, int n, uint32_t now) {
                 if(off){nav.signpost[0]=0;if(off<n)street(nav.signpost,p+off,n-off);}}
             break;
         case 0x17:
-            if (n < 2 || ((p[0] == 9 || p[0] == 10) && navManeuver.seen)) break;
+            if (n < 2) break;
+            if (p[0] == 0x09 || p[0] == 0x0a) { // CalcRoute / RecalcRoute
+                clearRouteLanes(nav);
+                if (navManeuver.seen) break;
+            }
             navManeuver.set(true, now);
             nav.maneuver = p[0];
             nav.bearing = p[1];

@@ -21,7 +21,7 @@ public:
 
     bool isDemo() const { return files.empty(); }
     uint32_t position() const { return now; }
-    uint32_t duration() const { return isDemo() ? 21000 : frames.back().time; }
+    uint32_t duration() const { return isDemo() ? hudDemoDurationMs : frames.back().time; }
     const std::filesystem::path &file() const;
     const lv_color_t *pixels() const { return framebuffer.data(); }
     const HudState &state() const { return shown; }
