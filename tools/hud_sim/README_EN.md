@@ -1,4 +1,6 @@
-# HUD P4 Simulator 0.2.8
+# HUD P4 Simulator 2.9.0
+
+Lane guidance clears when the maneuver or its direction changes. Repeated descriptors retain the current lanes.
 
 [Русский](README.md) · [Board documentation](../../README_EN.md)
 
@@ -14,7 +16,7 @@ The simulator plays CAN recordings on a 1280 × 480 HUD using the same LVGL 8.4.
 bin\hud_sim.exe "D:\Logs\Trip" "D:\Cameras\cams.bin"
 ```
 
-Version 0.2.8 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
+Version 2.9.0 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
 
 ### Playback and cameras
 

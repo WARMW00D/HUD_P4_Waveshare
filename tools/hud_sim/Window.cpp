@@ -393,7 +393,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     cls.lpszClassName = L"HudP4Simulator";
     if (!RegisterClassW(&cls)) return 1;
-    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator · MQB" : L"HUD P4 Simulator · MLB Evo",
+    HWND window = CreateWindowExW(0, cls.lpszClassName, hudConfig::isMqb ? L"HUD P4 Simulator 2.9.0 · MQB" : L"HUD P4 Simulator 2.9.0 · MLB Evo",
                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                                   1320, 680, nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
