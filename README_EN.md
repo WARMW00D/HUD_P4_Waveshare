@@ -55,6 +55,17 @@ The Thermalright driver uses TinyUSB Host from Arduino‑ESP32 3.3.12. The bundl
 | [arduino_libraries/lv_conf.h](arduino_libraries/lv_conf.h) | Shared LVGL configuration |
 | [tools/hud_sim/](tools/hud_sim/) | Windows simulator, headless build and synthetic logs |
 
+## Screenshots
+
+The images below are rendered by the firmware's display code, based on actual CAN logs from a trip (see [simulator](tools/hud_sim/README_EN.md)).
+
+| |
+|---|
+| ![Example 1](docs/screens/hud01.png) |
+| ![Example 2](docs/screens/hud02.png) |
+| ![Example 3](docs/screens/hud03.png) |
+| ![Example 4](docs/screens/hud04.png) |
+
 ## Wiring
 
 | Channel | ESP32‑P4 RX ← transceiver RXD | ESP32‑P4 TX → transceiver TXD | Default |
