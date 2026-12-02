@@ -19,15 +19,21 @@ float unit(float x){return std::clamp(x,0.f,1.f);}
 float ease(float t){return t*t*(3-2*t);}
 int ri(float x){return int(std::nearbyint(x));}
 P normal(const Path&p,int i){P d=p[std::min(int(p.size())-1,i+1)]-p[std::max(i-1,0)];float l=len(d);return l?P{-d.y/l,d.x/l}:P{1,0};}
+struct HorizontalFit {
+    float scale = 1.f, offset = 0.f;
+    float x(float value) const { return value * scale + offset; }
+};
+
 struct Mask {
+    HorizontalFit fit;
     Bytes data=Bytes(SW*SH);
     void poly(const Path &p,int ink=255){
         std::vector<Edge> edges(p.size());int n=0;
         for(size_t i=0;i<p.size();++i){
-            P a=p[i],b=p[(i+1)%p.size()];int x=ri(2*a.x),y=ri(2*a.y),xx=ri(2*b.x),yy=ri(2*b.y);
+            P a=p[i],b=p[(i+1)%p.size()];int x=ri(2*fit.x(a.x)),y=ri(2*a.y),xx=ri(2*fit.x(b.x)),yy=ri(2*b.y);
             if(i+1==p.size() && x==xx && y==yy)break;
             if(i&&n&&y==yy&&y==ri(p[i-1].y*2)){
-                int px=ri(p[i-1].x*2);
+                int px=ri(2*fit.x(p[i-1].x));
                 if(xx>x&&x>px){edges[n-1].xmax=xx;continue;}
                 if(xx<x&&x<px){edges[n-1].xmin=xx;continue;}
             }
@@ -37,7 +43,7 @@ struct Mask {
     }
     void line(P a,P b,float width,int ink){
         int x=ri(2*a.x),y=ri(2*a.y),xx=ri(2*b.x),yy=ri(2*b.y),dx=xx-x,dy=yy-y;
-        double l=std::hypot(dx,dy);if(!l){Surface im{SW,SH,data.data()};hline8(&im,x,y,x,ink);return;}
+        double l=std::hypot(dx,dy);if(!l){Surface im{SW,SH,data.data()};int mapped=ri(2*fit.x(a.x));hline8(&im,mapped,y,mapped,ink);return;}
         double h=(width*2-1)/2,max=ROUND_UP(h)/l,min=ROUND_DOWN(h)/l;
         P shift={-.5f*ROUND_DOWN(min*dy),.5f*ROUND_DOWN(max*dx)};
         P other={.5f*ROUND_DOWN(max*dy),-.5f*ROUND_DOWN(min*dx)};
@@ -66,12 +72,12 @@ void band(Mask&m,const Strip&s,float f=1){
     Path p;for(auto v:s)p.push_back(v.c-v.n*(v.h*f));
     for(auto i=s.rbegin();i!=s.rend();++i)p.push_back(i->c+i->n*(i->h*f));m.poly(p);
 }
-void arrow(Mask&m,const Strip&s){
+void arrow(Mask&m,const Strip&s,float widthScale=1.f){
     std::vector<float>d(s.size());for(size_t i=1;i<s.size();++i)d[i]=d[i-1]+len(s[i].c-s[i-1].c);
-    int tip=int(s.size())-1;while(tip>2&&(d.back()-d[tip]<14||s[tip].c.y<30||s[tip].h<5.5f))--tip;
+    int tip=int(s.size())-1;while(tip>2&&(d.back()-d[tip]<14||s[tip].c.y<30||s[tip].h<5.5f*widthScale))--tip;
     int neck=tip-1;while(neck>1&&d[tip]-d[neck]<13)--neck;
     P c=s[neck].c,v=s[tip].c-c;float l=len(v);if(l<.01f)return;P n={-v.y/l,v.x/l};
-    float wing=.86f*std::min(10.f,.94f*s[neck].h),stem=wing*.5f;
+    float wing=.86f*std::min(10.f*widthScale,.94f*s[neck].h),stem=wing*.5f;
     Path p,r;for(int i=0;i<neck;++i){float k=ease(unit((d[neck]-d[i])/24));
         P z=s[i].n*(stem+(s[i].h*.5f-stem)*k);p.push_back(s[i].c-z);r.push_back(s[i].c+z);}
     p.insert(p.end(),{c-n*stem,c-n*wing,s[tip].c,c+n*wing,c+n*stem});
@@ -91,15 +97,40 @@ void dash(Mask&m,const Strip&s,float a,float b){
     auto edge=[](Section s){return s.c+s.n*s.h;};
     for(int i=ri(a*(s.size()-1));i<ri(b*(s.size()-1));++i)m.line(edge(s[i]),edge(s[i+1]),2,224);
 }
-void network(Layers &l,const Navigation&nav,int dir,float bend){
-    int count=nav.laneCount;
-    if(!count){
-        if(dir<0)return;Path p;std::vector<float>dist(65);
-        for(int i=0;i<=64;++i){float t=i/64.f;P c=turn(234,175,105,heading[dir],bend,t);
-            if(!dir)c.y=175+(turn(234,175,105,0,bend,1).y-175)*t;
-            if(i){P d=c-p.back();d.y*=OH/float(H);dist[i]=dist[i-1]+len(d);}p.push_back(c);}
-        Strip s;for(int i=0;i<=64;++i)s.push_back({p[i],3+39*std::pow(1-dist[i]/dist.back(),dir?2.35f:1.24f),normal(p,i)});
-        band(l.bed,s);arrow(l.fill,s);visible(l.visible,s);return;
+void singleRoad(Layers &l, int dir, float bend) {
+    if (dir < 0) return;
+    constexpr int samples = 65;
+    constexpr float widthScale = 2.f;
+    Path path;
+    path.reserve(samples);
+    for (int i = 0; i < samples; ++i) {
+        const float t = float(i) / (samples - 1);
+        P center = turn(234, 175, 105, heading[dir], bend, t);
+        if (!dir) center.y = 175 + (turn(234,175,105,0,bend,1).y - 175) * t;
+        path.push_back(center);
+    }
+    Strip strip;
+    strip.reserve(samples);
+    float depth = 1.f;
+    for (int i = 0; i < samples; ++i) {
+        depth = std::clamp((path[i].y - 6.f) / (175.f - 6.f), 0.f, depth);
+        const float width = widthScale * (3.f + 39.f * std::pow(depth, dir ? 2.35f : 1.24f));
+        strip.push_back({path[i], width, normal(path,i)});
+    }
+    band(l.bed,strip);
+    arrow(l.fill,strip,widthScale);
+    visible(l.visible,strip);
+}
+
+float projectedLaneEdge(float offset, float gradient) {
+    return offset * (1.f + .5f * gradient * offset);
+}
+
+void network(Layers &l,const Navigation &nav,int dir,float bend) {
+    const int count = nav.laneCount;
+    if (!count) {
+        singleRoad(l,dir,bend);
+        return;
     }
     struct Exit{int lane,course;};std::vector<Exit> groups[3];int chosen[16];
     for(int i=0;i<count;++i){auto lane=nav.lanes[i];chosen[i]=2;
@@ -110,27 +141,96 @@ void network(Layers &l,const Navigation&nav,int dir,float bend){
         add(lane.primary);for(int k=0;k<lane.courseCount;++k)add(lane.order[k]);for(int d=0;d<7;++d)add(d);
         if(lane.recommended)chosen[i]=lane.primary<7?side(lane.primary):dir>=0&&(lane.directions&(1<<dir))?side(dir):ns==1?last:3;
     }
-    float junc=groups[0].empty()&&groups[2].empty()?.56f:.47f+.13f*bend;
-    for(int i=0;i<count;++i){auto s=approach(i,count,junc);band(l.bed,s);
-        if(i+1<count){dash(l.lines,s,.04f,.30f);dash(l.lines,s,.53f,.72f);dash(l.lines,s,.88f,1);}
-        if(chosen[i]!=2)band(l.fill,s,.5f);}
-    l.visible.data=l.bed.data;
-    for(int g=0;g<3;++g){auto &group=groups[g];if(group.empty())continue;
-        float mid=0;for(auto v:group)mid+=v.lane+.5f;mid/=group.size();
-        int h=heading[dir>=0&&side(dir)==g-1?dir:group[group.size()/2].course];
-        float y0=junc*175,x0=laneX(mid,count,junc),near=half(count,junc);
-        for(size_t rank=0;rank<group.size();++rank){int i=group[rank].lane;Strip s;
-            for(int j=0;j<=48;++j){float t=j/48.f;P c=g==1?P{laneX(mid,count,junc*(1-t)),y0*(1-t)}:turn(x0,y0,y0*.60f,h,bend,t);
-                float d=std::max(0.f,c.y/175),hw=half(count,d),off=(i+.5f-mid)*2*hw;P n={1,0};
-                if(g!=1){float k=ease(t),a=h*k*pi/180;c.x+=(laneX(mid,count,d)-x0)*(1-k);n={std::cos(a),std::sin(a)};
-                    hw=hw*(1-k)+(near*.12f+near*.88f*std::pow(1-t,1.45f))*k;
-                    off=2*hw*((i+.5f-mid)*(1-k)+(rank+.5f-group.size()*.5f)*k);}
-                s.push_back({c+n*off,hw,n});}
-            band(l.bed,s);Mask v;visible(v,s);unite(l.visible,v);
-            if(rank+1<group.size()){dash(l.lines,s,.14f,.27f);dash(l.lines,s,.43f,.54f);dash(l.lines,s,.69f,.79f);dash(l.lines,s,.90f,.96f);}
-            if(chosen[i]==g-1)arrow(l.fill,s);
+    const float junction = groups[0].empty() && groups[2].empty() ? .56f : .47f + .13f * bend;
+    const float y0 = junction * 175.f;
+    const float near = half(count,junction);
+    const float far = half(count,0);
+    auto visit = [&](auto paint) {
+        constexpr int samples = 49;
+        for (int i = 0; i < count; ++i)
+            paint(approach(i,count,junction), true, i+1<count, chosen[i]!=2);
+        for (int g = 0; g < 3; ++g) {
+            const auto &group = groups[g];
+            if (group.empty()) continue;
+            float mid = 0;
+            for (auto exit : group) mid += exit.lane + .5f;
+            mid /= group.size();
+            const int h = heading[dir>=0 && side(dir)==g-1 ? dir : group[group.size()/2].course];
+            const float angle = h*pi/180.f;
+            const float x0 = laneX(mid,count,junction);
+            const float span = 2*near*std::max(mid-group.front().lane, group.back().lane+1-mid);
+            Section axis[samples];
+            float blend[samples], gradient[samples];
+            float depth = y0;
+            for (int j = 0; j < samples; ++j) {
+                const float t = float(j)/(samples-1);
+                const float k = ease(t);
+                P center = g==1 ? P{x0,y0*(1-t)} : turn(x0,y0,.60f*y0,h,bend,t);
+                // Use screen depth for perspective, including the nearly horizontal exit.
+                depth = std::clamp(center.y,0.f,depth);
+                const float width = half(count,depth/175.f);
+                const float perspective = laneX(mid,count,depth/175.f)-x0;
+                center.x += g==1 ? perspective : perspective*(1-k);
+                const P n{std::cos(angle*k),std::sin(angle*k)};
+                axis[j] = {center,width,n};
+                blend[j] = k;
+                const float slope = depth>0 ? 1.12f*(width-far)/(depth*width) : 0;
+                gradient[j] = n.y*std::min(slope,.5f/span);
+            }
+            for (size_t rank = 0; rank < group.size(); ++rank) {
+                Strip strip;
+                strip.reserve(samples);
+                const int i = group[rank].lane;
+                for (int j = 0; j < samples; ++j) {
+                    const auto &section = axis[j];
+                    const float k = blend[j];
+                    const float offset = 2*section.h*((i+.5f-mid)*(1-k)+(rank+.5f-group.size()*.5f)*k);
+                    const float left = projectedLaneEdge(offset-section.h,gradient[j]);
+                    const float right = projectedLaneEdge(offset+section.h,gradient[j]);
+                    strip.push_back({section.c+section.n*(.5f*(left+right)),.5f*(right-left),section.n});
+                }
+                paint(strip,false,rank+1<group.size(),chosen[i]==g-1);
+            }
         }
+    };
+    float left = W, right = 0;
+    visit([&](const Strip &strip, bool, bool, bool) {
+        for (const auto &section : strip) {
+            const float extent = std::abs(section.n.x)*section.h;
+            left = std::min(left,section.c.x-extent);
+            right = std::max(right,section.c.x+extent);
+        }
+    });
+    if (right>left) {
+        constexpr float leftLimit = 15, rightLimit = 452, center = 234;
+        const float scale = std::min(2.f,(rightLimit-leftLimit)/(right-left));
+        const float offset = std::max(leftLimit-scale*left,std::min(rightLimit-scale*right,center*(1-scale)));
+        l.bed.fit = l.lines.fit = l.fill.fit = l.visible.fit = {scale,offset};
     }
+    visit([&](const Strip &strip, bool approach, bool divider, bool selected) {
+        band(l.bed,strip);
+        if (approach) {
+            band(l.visible,strip);
+            if (divider) {
+                dash(l.lines,strip,.04f,.30f);
+                dash(l.lines,strip,.53f,.72f);
+                dash(l.lines,strip,.88f,1);
+            }
+            if (selected) band(l.fill,strip,.5f);
+        } else {
+            Mask branch;
+            branch.fit = l.visible.fit;
+            visible(branch,strip);
+            unite(l.visible,branch);
+            if (divider) {
+                dash(l.lines,strip,.14f,.27f);
+                dash(l.lines,strip,.43f,.54f);
+                dash(l.lines,strip,.69f,.79f);
+                dash(l.lines,strip,.90f,.96f);
+            }
+            if (selected) arrow(l.fill,strip);
+        }
+    });
 }
 void uturn(Layers&l,const Navigation&nav,int dir,float bend){
     int count=0;float origin=0;for(int i=0;i<nav.laneCount;++i)if(!nav.lanes[i].hidden&&nav.lanes[i].recommended){origin+=i;++count;}
@@ -231,9 +331,10 @@ Bytes rim(const Bytes&mask){
 }
 struct RGB{uint8_t r,g,b;};
 void over(RGB &c,RGB q,int a){auto mix=[&](int m,int n){return uint8_t((m*(255-a)+n*a+127)/255);};c={mix(c.r,q.r),mix(c.g,q.g),mix(c.b,q.b)};}
-void cues(std::vector<RGB>&rgb,const Navigation &nav){
+void cues(std::vector<RGB>&rgb,const Navigation &nav, HorizontalFit fit){
     if(!nav.laneCount)return;
     Mask colors;
+    colors.fit = fit;
     for(int i=0;i<nav.laneCount;++i){
         auto lane=nav.lanes[i];if(lane.hidden||!lane.directions)continue;
         auto x=[&](float y){return laneX(i+.5f,nav.laneCount,y/175);};
@@ -281,7 +382,7 @@ void finish(Layers&l,const Navigation&nav,bool circle,const uint8_t *tex,std::ve
             layer({tex[3*i],tex[3*i+1],tex[3*i+2]},bed[i],1);
             layer({38,163,191},halo[i],2.6f);layer({206,240,251},stripes[i],1);layer({0,146,181},glow[i],.61f);
             layer({0,143,172},fill[i],.84f);layer({0,216,255},shine[i],2.25f);layer({75,237,255},edge[i],1);}}
-    if(!circle)cues(rgb,nav);
+    if(!circle)cues(rgb,nav,l.bed.fit);
     out.resize(W*OH);
     for(int y=0;y<OH;++y){float pos=(y+.5f)*H/OH-.5f;int j=int(std::floor(pos));float t=pos-j,t2=t*t,t3=t*t2;
         float w[]={-.5f*t+t2-.5f*t3,1-2.5f*t2+1.5f*t3,.5f*t+2*t2-1.5f*t3,-.5f*t2+.5f*t3};

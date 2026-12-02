@@ -333,16 +333,29 @@ void layout(int width, int height) {
     InvalidateRect(mainWindow, nullptr, TRUE);
 }
 
+RECT previewFrame(const RECT &surface) {
+    const int availableWidth = surface.right - surface.left;
+    const int availableHeight = surface.bottom - surface.top;
+    int width = std::min(availableWidth, Replay::width);
+    int height = std::min(availableHeight, Replay::height);
+    if (width <= 0 || height <= 0) return {};
+    if (width * Replay::height > height * Replay::width)
+        width = height * Replay::width / Replay::height;
+    else
+        height = width * Replay::height / Replay::width;
+    const int x = surface.left + (availableWidth - width) / 2;
+    const int y = surface.top + (availableHeight - height) / 2;
+    return {x, y, x + width, y + height};
+}
+
 void paint(HWND hwnd) {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(hwnd, &ps);
-    RECT surface = hudSurface(hwnd);
-    int w = surface.right, h = surface.bottom - surface.top;
-    if (w > 0 && h > 0) {
-        if (w * Replay::height > h * Replay::width) w = h * Replay::width / Replay::height;
-        else h = w * Replay::height / Replay::width;
-        const int x = (surface.right - w) / 2;
-        const int y = surface.top + (surface.bottom - surface.top - h) / 2;
+    const RECT surface = hudSurface(hwnd);
+    const RECT preview = previewFrame(surface);
+    if (!IsRectEmpty(&preview)) {
+        const int x = preview.left, y = preview.top;
+        const int w = preview.right - preview.left, h = preview.bottom - preview.top;
         // Only letterbox margins are cleared. The completed frame covers the interior.
         const RECT margins[] = {{0,surface.top,surface.right,y}, {0,y+h,surface.right,surface.bottom},
                                 {0,y,x,y+h}, {x+w,y,surface.right,y+h}};
@@ -361,11 +374,16 @@ void paint(HWND hwnd) {
         info.masks[0] = 0xf800;
         info.masks[1] = 0x07e0;
         info.masks[2] = 0x001f;
-        SetStretchBltMode(dc, HALFTONE);
-        SetBrushOrgEx(dc,0,0,nullptr);
-        StretchDIBits(dc, x, y,
-                      w, h, 0, 0, Replay::width, Replay::height, replay.pixels(),
-                      reinterpret_cast<const BITMAPINFO *>(&info), DIB_RGB_COLORS, SRCCOPY);
+        const auto *bitmap = reinterpret_cast<const BITMAPINFO *>(&info);
+        if (w == Replay::width && h == Replay::height) {
+            SetDIBitsToDevice(dc, x, y, w, h, 0, 0, 0, Replay::height,
+                              replay.pixels(), bitmap, DIB_RGB_COLORS);
+        } else {
+            SetStretchBltMode(dc, HALFTONE);
+            SetBrushOrgEx(dc, 0, 0, nullptr);
+            StretchDIBits(dc, x, y, w, h, 0, 0, Replay::width, Replay::height,
+                          replay.pixels(), bitmap, DIB_RGB_COLORS, SRCCOPY);
+        }
     }
     EndPaint(hwnd, &ps);
 }
