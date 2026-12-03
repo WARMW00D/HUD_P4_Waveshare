@@ -4,7 +4,7 @@ The 42-second demo follows a highway exit and a city right turn with matching la
 
 Invalid maneuver distance or explicit route calculation clears the previous lanes until a new valid lane array arrives. Ordinary maneuver changes retain the lanes. Navigation ellipses display as three dots. **Save PNG** and **Record MP4** share the folder selected on first use. Click **Stop MP4** to finish the video.
 
-[Русский README](README.md) · P4 firmware **2.9.3** · Windows simulator **2.9.3**
+[Русский README](README.md) · P4 firmware **2.9.6** · Windows simulator **2.9.6**
 
 A VAG head-up display built around the **Waveshare ESP32‑P4‑WIFI6** and the **Thermalright TROFEO 1280×480 USB display**. The default target is the Audi A4 B9/B9.5 on MLB Evo Infotainment CAN. A separate build supports the VAG MQB Comfort CAN signal map. Both builds listen passively to Classic CAN.
 
@@ -23,7 +23,11 @@ The board plays a short two-note startup chime. Save the 0–100% volume setting
 
 [Power, CAN, display and speaker wiring (Russian)](docs/HUD_P4_Wiring_RU.pdf)
 
-The included [OTA application](../OTA_MLB_Evo_P4_v3/HUD_P4_Waveshare.ino.bin) is firmware 2.9.3 for MLB Evo on ESP32-P4 v3+ with the supplied partition layout.
+The included [OTA application](../OTA_MLB_Evo_P4_v3/HUD_P4_Waveshare.ino.bin) is firmware 2.9.6 for MLB Evo on ESP32-P4 v3+ with the supplied partition layout.
+
+In version 2.9.6, the cyan arrow on a single road tapers smoothly along its full length to a narrow neck so the head stays distinct.
+
+In version 2.9.6, the firmware and simulator share the same junction geometry code, including perspective, lane widths, and tapering at entrances and exits. To compare frames, replay the same CAN log on the P4 and in the simulator for the same vehicle platform, then compare the same playback position. The P4 sends JPEG frames to the USB display, so thin lines and glows may look slightly different in the Windows preview.
 
 ## Screenshots
 
@@ -144,7 +148,7 @@ A valid line looks like `1158817 S 0BF 8 25 01 FE 03 D8 7E 7D 00`. Types `S` and
 
 ## Desktop simulator
 
-In simulator 2.9.3 the Windows preview paints each complete HUD frame directly, avoiding the black flash between frames. The **English / Русский** toolbar button switches the window and HUD labels during playback and saves the choice. [Simulator guide](tools/hud_sim/README_EN.md)
+In simulator 2.9.6 the Windows preview paints each complete HUD frame directly, avoiding the black flash between frames. The **English / Русский** toolbar button switches the window and HUD labels during playback and saves the choice. [Simulator guide](tools/hud_sim/README_EN.md)
 
 The archive contains `tools\hud_sim\bin\hud_sim.exe` for MLB Evo and `tools\hud_sim\bin\hud_sim_mqb.exe` for MQB. Open a CAN log or a trip folder, select playback speed and seek on the timeline. You can load CAM1, use the demo, or save a 1280×480 PNG or record an MP4. Enable **USB display** in the Windows window to mirror the image onto a Thermalright connected to the PC.
 

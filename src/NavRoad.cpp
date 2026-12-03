@@ -72,14 +72,32 @@ void band(Mask&m,const Strip&s,float f=1){
     Path p;for(auto v:s)p.push_back(v.c-v.n*(v.h*f));
     for(auto i=s.rbegin();i!=s.rend();++i)p.push_back(i->c+i->n*(i->h*f));m.poly(p);
 }
-void arrow(Mask&m,const Strip&s,float widthScale=1.f){
+void arrow(Mask&m,const Strip&s,float widthScale=1.f,bool continuousTaper=false){
     std::vector<float>d(s.size());for(size_t i=1;i<s.size();++i)d[i]=d[i-1]+len(s[i].c-s[i-1].c);
     int tip=int(s.size())-1;while(tip>2&&(d.back()-d[tip]<14||s[tip].c.y<30||s[tip].h<5.5f*widthScale))--tip;
     int neck=tip-1;while(neck>1&&d[tip]-d[neck]<13)--neck;
     P c=s[neck].c,v=s[tip].c-c;float l=len(v);if(l<.01f)return;P n={-v.y/l,v.x/l};
-    float wing=.86f*std::min(10.f*widthScale,.94f*s[neck].h),stem=wing*.5f;
-    Path p,r;for(int i=0;i<neck;++i){float k=ease(unit((d[neck]-d[i])/24));
-        P z=s[i].n*(stem+(s[i].h*.5f-stem)*k);p.push_back(s[i].c-z);r.push_back(s[i].c+z);}
+    const float wing = .86f * std::min(10.f * widthScale, .94f * s[neck].h);
+    const float stem = wing * (continuousTaper ? .38f : .50f);
+    const float base = s.front().h * .5f;
+    const float taperRange = s.front().h - s[neck].h;
+    Path p,r;
+    for (int i = 0; i < neck; ++i) {
+        float halfWidth;
+        if (continuousTaper) {
+            // Keep the road's perspective and narrow the shaft enough to expose the head.
+            const float fraction = taperRange > 0
+                ? unit((s[i].h - s[neck].h) / taperRange)
+                : 1.f - d[i] / d[neck];
+            halfWidth = stem + (base - stem) * std::pow(fraction, 1.15f);
+        } else {
+            const float k = ease(unit((d[neck] - d[i]) / 24.f));
+            halfWidth = stem + (s[i].h * .5f - stem) * k;
+        }
+        const P z = s[i].n * halfWidth;
+        p.push_back(s[i].c - z);
+        r.push_back(s[i].c + z);
+    }
     p.insert(p.end(),{c-n*stem,c-n*wing,s[tip].c,c+n*wing,c+n*stem});
     p.insert(p.end(),r.rbegin(),r.rend());m.poly(p);
 }
@@ -118,7 +136,7 @@ void singleRoad(Layers &l, int dir, float bend) {
         strip.push_back({path[i], width, normal(path,i)});
     }
     band(l.bed,strip);
-    arrow(l.fill,strip,widthScale);
+    arrow(l.fill,strip,widthScale,true);
     visible(l.visible,strip);
 }
 

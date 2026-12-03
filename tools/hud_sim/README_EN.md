@@ -1,4 +1,6 @@
-# HUD P4 Simulator 2.9.3
+# HUD P4 Simulator 2.9.6
+
+The Windows preview shows the 1280 × 480 frame at native size when it fits in the window. To compare with the P4, use the same CAN log and vehicle platform (MLB Evo or MQB).
 
 The 42-second demo follows a highway exit and a city right turn with matching lane guidance, speeds, and signals.
 
@@ -22,7 +24,7 @@ At startup the simulator automatically loads the last successfully opened CAM1 d
 bin\hud_sim.exe "D:\Logs\Trip" "D:\Cameras\cams.bin"
 ```
 
-Version 2.9.3 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
+Version 2.9.6 draws each finished frame directly into the Windows preview to avoid a black flash during repainting.
 
 ### Playback and cameras
 
